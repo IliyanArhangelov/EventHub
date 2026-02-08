@@ -2,81 +2,100 @@ package handler
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"time"
 
-	"github.com/username/eventhub/internal/auth" // Смени username!
+	"github.com/golang-jwt/jwt/v5"
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/username/eventhub/internal/domain"
 	"github.com/username/eventhub/internal/repository"
 )
 
 type AuthHandler struct {
-	Repo *repository.UserRepository
+	Repo   *repository.UserRepository
+	Secret string
 }
 
-// Register обработва POST /register
+// Register ползва RegisterRequest
 func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
+	// 1. Декодираме ВХОДНИТЕ данни (Request DTO)
 	var req domain.RegisterRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "Invalid input", http.StatusBadRequest)
+		http.Error(w, "Invalid input JSON", http.StatusBadRequest)
 		return
 	}
 
-	// 1. Хеширане на паролата
-	hash, err := auth.HashPassword(req.Password)
+	// 2. Хешираме паролата от заявката
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
-		http.Error(w, "Server error", http.StatusInternalServerError)
+		http.Error(w, "Server error hashing password", http.StatusInternalServerError)
 		return
 	}
 
-	// 2. Създаване на User обект
+	// 3. Създаваме ENTITY за базата данни
 	user := domain.User{
-		Email:        req.Email,
-		PasswordHash: hash,
-		Role:         req.Role, // Тук може да добавиш валидация (user/organizer)
+		Email:     req.Email,
+		Password:  string(hashedPassword), // Записваме хеша
+		Role:      req.Role,
+		CreatedAt: time.Now(),
 	}
 
-	// 3. Запис в базата
-	id, err := h.Repo.CreateUser(user)
+	// 4. Записваме в базата (ОПРАВЕНО: handling 2 return values)
+	// CreateUser връща (id, error). ID-то не ни трябва тук, затова "_"
+	_, err = h.Repo.CreateUser(user)
 	if err != nil {
-		http.Error(w, "Could not create user (email might act)", http.StatusConflict)
+		// --- ДОБАВИ ТОВА ---
+		fmt.Println("❌ CRITICAL DB ERROR:", err)
+		// -------------------
+
+		http.Error(w, "Registration failed! Email might be taken.", http.StatusInternalServerError)
 		return
 	}
 
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(map[string]any{"msg": "User created", "id": id})
+	json.NewEncoder(w).Encode(map[string]string{"msg": "User created successfully"})
 }
 
-// Login обработва POST /login
+// Login ползва LoginRequest
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
+	// 1. Декодираме ВХОДНИТЕ данни
 	var req domain.LoginRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "Invalid input", http.StatusBadRequest)
+		http.Error(w, "Invalid input JSON", http.StatusBadRequest)
 		return
 	}
 
-	// 1. Търсене на потребителя
+	// 2. Търсим потребителя в базата (връща domain.User)
 	user, err := h.Repo.GetUserByEmail(req.Email)
 	if err != nil {
-		http.Error(w, "Server error", http.StatusInternalServerError)
-		return
-	}
-	if user == nil {
 		http.Error(w, "Invalid email or password", http.StatusUnauthorized)
 		return
 	}
 
-	// 2. Проверка на паролата
-	if !auth.CheckPasswordHash(req.Password, user.PasswordHash) {
+	// 3. Сравняваме паролите
+	// user.Password е хешът от базата, req.Password е паролата от входа
+	if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(req.Password)); err != nil {
 		http.Error(w, "Invalid email or password", http.StatusUnauthorized)
 		return
 	}
 
-	// 3. Генериране на токен
-	token, err := auth.GenerateToken(user.ID, user.Role)
+	// 4. Генерираме Токен
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"user_id": user.ID,
+		"role":    user.Role,
+		"exp":     time.Now().Add(time.Hour * 72).Unix(),
+	})
+
+	tokenString, err := token.SignedString([]byte(h.Secret))
 	if err != nil {
 		http.Error(w, "Could not generate token", http.StatusInternalServerError)
 		return
 	}
 
-	json.NewEncoder(w).Encode(domain.AuthResponse{Token: token})
+	json.NewEncoder(w).Encode(domain.AuthResponse{
+		Token: tokenString,
+		Msg:   "Login successful",
+	})
 }

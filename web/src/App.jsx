@@ -2,7 +2,8 @@ import { BrowserRouter, Routes, Route, Link, useNavigate } from 'react-router-do
 import Login from './Login';
 import Register from './Register';
 import EventList from './EventList';
-import CreateEvent from './CreateEvent'; // <--- Увери се, че името тук съвпада с името на файла!
+import CreateEvent from './CreateEvent';
+import MyBookings from './MyBookings'; // <--- 1. Импорт
 
 function Navigation() {
     const navigate = useNavigate();
@@ -25,7 +26,9 @@ function Navigation() {
                     </>
                 ) : (
                     <>
-                        {/* ЛИНКЪТ, КОЙТО ТИ ПРАВИ ПРОБЛЕМ */}
+                        {/* 2. Линк към Моите Билети */}
+                        <Link to="/my-bookings" style={{ color: 'white', marginRight: 20 }}>🎫 My Bookings</Link>
+
                         <Link to="/create" style={{ color: 'yellow', marginRight: 20, fontWeight: 'bold' }}>+ Create Event</Link>
 
                         <button onClick={handleLogout} style={{ background: 'red', color: 'white', border: 'none', cursor: 'pointer', padding: '5px 10px' }}>
@@ -45,9 +48,10 @@ function App() {
             <Routes>
                 <Route path="/register" element={<Register />} />
                 <Route path="/login" element={<Login />} />
-
-                {/* ТУК Е ВАЖНОТО: Пътят трябва да съществува */}
                 <Route path="/create" element={<CreateEvent />} />
+
+                {/* 3. Новият път */}
+                <Route path="/my-bookings" element={<MyBookings />} />
 
                 <Route path="/events" element={<EventList />} />
                 <Route path="/" element={<EventList />} />

@@ -3,6 +3,7 @@ package repository
 import (
 	"database/sql"
 	"fmt"
+	"time"
 
 	"github.com/username/eventhub/internal/domain"
 )
@@ -15,63 +16,43 @@ func NewBookingRepository(db *sql.DB) *BookingRepository {
 	return &BookingRepository{DB: db}
 }
 
-func (r *BookingRepository) CreateBooking(userID int64, req domain.BookingRequest) (int64, error) {
-	tx, err := r.DB.Begin()
+// Create записва новата резервация
+func (r *BookingRepository) Create(b domain.Booking) (int64, error) {
+	// ВНИМАНИЕ: Тук използваме 'booking_date', а не 'created_at'!
+	query := `
+		INSERT INTO bookings (user_id, event_id, ticket_type_id, quantity, total_price, status, booking_date)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		RETURNING id`
+
+	var id int64
+	// Подаваме времето сега (time.Now()) за booking_date
+	err := r.DB.QueryRow(query,
+		b.UserID,
+		b.EventID,
+		b.TicketTypeID,
+		b.Quantity,
+		b.TotalPrice,
+		b.Status,
+		time.Now(), // Това отива в booking_date
+	).Scan(&id)
+
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("error creating booking: %w", err)
 	}
-	defer tx.Rollback()
-
-	// 1. Проверяваме наличността и заключваме реда (FOR UPDATE)
-	// Това спира други заявки да пипат този билет, докато ние не приключим
-	var price float64
-	var quantity, sold int
-
-	queryCheck := `SELECT price, quantity, sold_quantity 
-	               FROM ticket_types WHERE id = $1 FOR UPDATE`
-
-	err = tx.QueryRow(queryCheck, req.TicketTypeID).Scan(&price, &quantity, &sold)
-	if err != nil {
-		return 0, fmt.Errorf("ticket type not found")
-	}
-
-	if (sold + req.Quantity) > quantity {
-		return 0, fmt.Errorf("not enough tickets available")
-	}
-
-	// 2. Увеличаваме продадените бройки
-	_, err = tx.Exec(`UPDATE ticket_types SET sold_quantity = sold_quantity + $1 WHERE id = $2`,
-		req.Quantity, req.TicketTypeID)
-	if err != nil {
-		return 0, err
-	}
-
-	// 3. Създаваме Резервацията (Booking)
-	totalPrice := price * float64(req.Quantity)
-	var bookingID int64
-
-	err = tx.QueryRow(`INSERT INTO bookings (user_id, event_id, status, total_price) 
-	                   VALUES ($1, $2, 'confirmed', $3) RETURNING id`,
-		userID, req.EventID, totalPrice).Scan(&bookingID)
-	if err != nil {
-		return 0, err
-	}
-
-	// 4. Записваме детайлите (Booking Items)
-	_, err = tx.Exec(`INSERT INTO booking_items (booking_id, ticket_type_id, quantity) VALUES ($1, $2, $3)`,
-		bookingID, req.TicketTypeID, req.Quantity)
-	if err != nil {
-		return 0, err
-	}
-
-	return bookingID, tx.Commit()
+	return id, nil
 }
 
-func (r *BookingRepository) GetMyBookings(userID int64) ([]domain.Booking, error) {
-	query := `SELECT b.id, e.title, b.status, b.total_price, b.created_at 
-	          FROM bookings b 
-	          JOIN events e ON b.event_id = e.id 
-	          WHERE b.user_id = $1`
+// ListByUser връща билетите на конкретен потребител
+func (r *BookingRepository) ListByUser(userID int64) ([]domain.Booking, error) {
+	// Тук правим JOIN, за да вземем и заглавието/снимката на събитието
+	query := `
+		SELECT 
+			b.id, b.user_id, b.event_id, b.ticket_type_id, b.quantity, b.total_price, b.status, b.booking_date,
+			e.title, e.image_url
+		FROM bookings b
+		JOIN events e ON b.event_id = e.id
+		WHERE b.user_id = $1
+		ORDER BY b.booking_date DESC`
 
 	rows, err := r.DB.Query(query, userID)
 	if err != nil {
@@ -79,11 +60,18 @@ func (r *BookingRepository) GetMyBookings(userID int64) ([]domain.Booking, error
 	}
 	defer rows.Close()
 
-	var list []domain.Booking
+	var bookings []domain.Booking
 	for rows.Next() {
 		var b domain.Booking
-		rows.Scan(&b.ID, &b.EventTitle, &b.Status, &b.TotalPrice, &b.CreatedAt)
-		list = append(list, b)
+		// Сканираме booking_date, а не created_at
+		if err := rows.Scan(
+			&b.ID, &b.UserID, &b.EventID, &b.TicketTypeID, &b.Quantity, &b.TotalPrice, &b.Status, &b.BookingDate,
+			&b.EventTitle, &b.EventImage,
+		); err != nil {
+			return nil, err
+		}
+		bookings = append(bookings, b)
 	}
-	return list, nil
+
+	return bookings, nil
 }

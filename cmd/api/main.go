@@ -1,14 +1,16 @@
 package main
 
 import (
+	"database/sql"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
 
 	"github.com/joho/godotenv"
+	_ "github.com/lib/pq"
 
-	// ⚠️ ВНИМАНИЕ: Смени 'username' с твоето име от go.mod файла!
+	// ⚠️ Смени "username" с твоето име на модула (от go.mod)
 	"github.com/username/eventhub/internal/database"
 	"github.com/username/eventhub/internal/handler"
 	"github.com/username/eventhub/internal/middleware"
@@ -16,118 +18,93 @@ import (
 )
 
 func main() {
-	// ---------------------------------------------------------
-	// 1. Инициализация и Конфигурация
-	// ---------------------------------------------------------
-
-	// Зареждаме .env файла
+	// 1. Зареждане на .env
 	if err := godotenv.Load(); err != nil {
-		log.Println("Warning: No .env file found")
+		log.Println("Warning: No .env file found.")
 	}
 
-	// Свързване с базата данни
-	dsn := os.Getenv("DB_DSN")
-	if dsn == "" {
-		log.Fatal("DB_DSN environment variable is not set")
+	dbDSN := os.Getenv("DB_DSN")
+	jwtSecret := os.Getenv("JWT_SECRET")
+
+	// Резервен вариант, ако .env липсва (за по-сигурно)
+	if dbDSN == "" {
+		dbDSN = "postgres://eventuser:eventpassword@localhost:5432/eventhub_db?sslmode=disable"
+	}
+	if jwtSecret == "" {
+		jwtSecret = "supersecretkey123"
 	}
 
-	dbService, err := database.New(dsn)
+	// 2. Връзка с базата
+	db, err := sql.Open("postgres", dbDSN)
 	if err != nil {
-		log.Fatalf("Cannot connect to database: %v", err)
+		log.Fatal(err)
 	}
-	defer dbService.Close()
+	defer db.Close()
 
-	log.Println("✅ Connected to PostgreSQL successfully!")
+	if err := db.Ping(); err != nil {
+		log.Fatal("Cannot connect to DB:", err)
+	}
+	fmt.Println("✅ Connected to Database!")
 
-	// ---------------------------------------------------------
-	// 2. Миграции
-	// ---------------------------------------------------------
+	// 3. Миграция
+	dbService := &database.Service{DB: db}
 	if err := dbService.Migrate(); err != nil {
-		log.Fatalf("Failed to run migrations: %v", err)
+		log.Fatal("Migration failed:", err)
 	}
 
-	// ---------------------------------------------------------
-	// 3. Инициализация на слоевете (Repositories & Handlers)
-	// ---------------------------------------------------------
+	// 4. Инициализация (Repositories & Handlers)
+	userRepo := repository.NewUserRepository(db)
+	eventRepo := repository.NewEventRepository(db)
+	bookingRepo := repository.NewBookingRepository(db)
 
-	// Repositories
-	userRepo := repository.NewUserRepository(dbService.DB)
-	eventRepo := repository.NewEventRepository(dbService.DB)
-	bookingRepo := repository.NewBookingRepository(dbService.DB)
-	reviewRepo := repository.NewReviewRepository(dbService.DB)
-
-	// Handlers
-	authHandler := &handler.AuthHandler{Repo: userRepo}
+	authHandler := &handler.AuthHandler{Repo: userRepo, Secret: jwtSecret}
 	eventHandler := &handler.EventHandler{Repo: eventRepo}
 	bookingHandler := &handler.BookingHandler{Repo: bookingRepo}
-	reviewHandler := &handler.ReviewHandler{Repo: reviewRepo}
 
-	// ---------------------------------------------------------
-	// 4. Рутиране (Маршрути)
-	// ---------------------------------------------------------
+	// 5. РУТИРАНЕ (Маршрути)
 	mux := http.NewServeMux()
 
-	// --- ПУБЛИЧНИ ПЪТИЩА ---
-
-	// Health Check
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("EventHub API is running!"))
-	})
-
-	// Auth (Тук гърмеше React преди, сега ще се оправи заради CORS)
+	// --- Auth ---
 	mux.HandleFunc("POST /register", authHandler.Register)
 	mux.HandleFunc("POST /login", authHandler.Login)
 
-	// Events List
+	// --- Events ---
+	// GET е публичен (всеки вижда събитията)
 	mux.HandleFunc("GET /events", eventHandler.ListEvents)
 
-	// Static Files (Снимки)
-	fs := http.FileServer(http.Dir("./uploads"))
-	mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", fs))
+	// 🔴 ТОВА ЛИПСВАШЕ ИЛИ БЕШЕ ГРЕШНО:
+	// POST е защитен (само логнати потребители)
+	mux.Handle("POST /events", middleware.AuthMiddleware(http.HandlerFunc(eventHandler.CreateEvent), jwtSecret))
 
-	// --- ЗАЩИТЕНИ ПЪТИЩА (Изискват Token) ---
+	// --- Bookings ---
+	mux.Handle("POST /bookings", middleware.AuthMiddleware(http.HandlerFunc(bookingHandler.Create), jwtSecret))
+	mux.Handle("GET /my-bookings", middleware.AuthMiddleware(http.HandlerFunc(bookingHandler.List), jwtSecret))
 
-	// Upload
-	mux.Handle("POST /upload", middleware.AuthMiddleware(http.HandlerFunc(handler.UploadFile)))
-
-	// Bookings
-	mux.Handle("POST /bookings", middleware.AuthMiddleware(http.HandlerFunc(bookingHandler.Create)))
-	mux.Handle("GET /my-bookings", middleware.AuthMiddleware(http.HandlerFunc(bookingHandler.List)))
-
-	// Reviews
-	mux.Handle("POST /reviews/event", middleware.AuthMiddleware(http.HandlerFunc(reviewHandler.ReviewEvent)))
-	mux.Handle("POST /reviews/organizer", middleware.AuthMiddleware(http.HandlerFunc(reviewHandler.ReviewOrganizer)))
-
-	// --- ЗАЩИТЕНИ + РОЛЯ (Organizer) ---
-
-	createEventLogic := middleware.RequireRole("organizer", eventHandler.CreateEvent)
-	protectedCreateEvent := middleware.AuthMiddleware(http.HandlerFunc(createEventLogic))
-	mux.Handle("POST /events", protectedCreateEvent)
-
-	// ---------------------------------------------------------
-	// 5. Стартиране на Сървъра с CORS
-	// ---------------------------------------------------------
-
-	// 🔥 ТОВА Е РЕШЕНИЕТО НА ПРОБЛЕМА ТИ:
-	// Опаковаме целия mux с CORS Middleware-а
-	handlerWithCORS := middleware.EnableCORS(mux)
-
+	// 6. Старт на сървъра
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
 	}
+	fmt.Printf("🚀 Server running on port %s\n", port)
 
-	serverAddress := fmt.Sprintf(":%s", port)
-	log.Printf("🚀 Server starting on port %s...", port)
-
-	// Уверяваме се, че папка uploads съществува, за да не гърми upload handler-а
-	if _, err := os.Stat("uploads"); os.IsNotExist(err) {
-		os.Mkdir("uploads", 0755)
+	// Овиваме в CORS, за да работи с React
+	if err := http.ListenAndServe(":"+port, enableCORS(mux)); err != nil {
+		log.Fatal(err)
 	}
+}
 
-	// 🔥 ВНИМАНИЕ: Стартираме 'handlerWithCORS', а не 'mux'!
-	if err := http.ListenAndServe(serverAddress, handlerWithCORS); err != nil {
-		log.Fatalf("Server failed: %v", err)
-	}
+// CORS Middleware (За да си говорят React и Go)
+func enableCORS(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "http://localhost:5173") // React порт
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+
+		if r.Method == "OPTIONS" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
 }

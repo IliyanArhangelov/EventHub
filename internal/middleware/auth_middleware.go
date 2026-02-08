@@ -2,68 +2,63 @@ package middleware
 
 import (
 	"context"
-	"fmt"
 	"net/http"
-	"os"
 	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// AuthMiddleware проверява дали токенът е валиден
-func AuthMiddleware(next http.Handler) http.Handler {
+// AuthMiddleware проверява дали потребителят има валиден токен.
+// Сега приема и 'secretKey' като втори аргумент.
+func AuthMiddleware(next http.Handler, secretKey string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// 1. Взимаме хедъра "Authorization: Bearer <token>"
+		// 1. Взимаме Authorization хедъра
 		authHeader := r.Header.Get("Authorization")
 		if authHeader == "" {
-			http.Error(w, "Missing Authorization header", http.StatusUnauthorized)
+			http.Error(w, "Unauthorized: Missing token", http.StatusUnauthorized)
 			return
 		}
 
-		// 2. Махаме думата "Bearer "
+		// 2. Махаме "Bearer " отпред, за да остане само токенът
 		tokenString := strings.TrimPrefix(authHeader, "Bearer ")
 		if tokenString == authHeader {
-			http.Error(w, "Invalid token format", http.StatusUnauthorized)
+			http.Error(w, "Unauthorized: Invalid token format", http.StatusUnauthorized)
 			return
 		}
 
 		// 3. Парсваме и валидираме токена
 		token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
+			// Проверка дали методът за подписване е правилен (HMAC)
 			if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-				return nil, fmt.Errorf("unexpected signing method")
+				return nil, http.ErrAbortHandler
 			}
-			return []byte(os.Getenv("JWT_SECRET")), nil
+			return []byte(secretKey), nil
 		})
 
 		if err != nil || !token.Valid {
-			http.Error(w, "Invalid token", http.StatusUnauthorized)
+			http.Error(w, "Unauthorized: Invalid token", http.StatusUnauthorized)
 			return
 		}
 
-		// 4. Вадим данните (Claims) от токена
+		// 4. Взимаме User ID от токена (claims)
 		claims, ok := token.Claims.(jwt.MapClaims)
 		if !ok {
-			http.Error(w, "Invalid token claims", http.StatusUnauthorized)
+			http.Error(w, "Unauthorized: Invalid claims", http.StatusUnauthorized)
 			return
 		}
 
-		// 5. Слагаме данните в Context-а на заявката, за да ги ползваме по-късно
-		ctx := context.WithValue(r.Context(), "user_id", int64(claims["user_id"].(float64)))
-		ctx = context.WithValue(ctx, "role", claims["role"].(string))
+		// Тъй като JSON числата са float64, трябва да го конвертираме към int64
+		userIDFloat, ok := claims["user_id"].(float64)
+		if !ok {
+			http.Error(w, "Unauthorized: Invalid user ID in token", http.StatusUnauthorized)
+			return
+		}
+		userID := int64(userIDFloat)
 
-		// Продължаваме към следващия handler
+		// 5. Запазваме ID-то в контекста, за да го ползват хендлърите (CreateEvent, Booking и т.н.)
+		ctx := context.WithValue(r.Context(), "user_id", userID)
+
+		// 6. Продължаваме към следващия хендлър с новия контекст
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
-}
-
-// RequireRole е втора защита - проверява дали ролята е правилна (напр. само "organizer")
-func RequireRole(role string, next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		userRole := r.Context().Value("role").(string)
-		if userRole != role {
-			http.Error(w, "Forbidden: You don't have access", http.StatusForbidden)
-			return
-		}
-		next(w, r)
-	}
 }

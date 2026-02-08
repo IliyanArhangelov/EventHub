@@ -2,44 +2,56 @@ package domain
 
 import "time"
 
-// 1. Дефиниция на Локация
+// 1. Основни структури (DB Entities)
+// Това е, което се върти в базата данни
 type Location struct {
 	ID          int64  `json:"id"`
 	Name        string `json:"name"`
 	Address     string `json:"address"`
 	Capacity    int    `json:"capacity"`
-	Coordinates string `json:"coordinates"` // "lat,long"
+	Coordinates string `json:"coordinates"`
 }
 
-// 2. НОВО: Дефиниция на TicketType (това ти липсваше)
 type TicketType struct {
 	ID           int64   `json:"id"`
 	EventID      int64   `json:"event_id"`
-	Name         string  `json:"name"` // "VIP", "Regular"
+	Name         string  `json:"name"`
 	Price        float64 `json:"price"`
-	Quantity     int     `json:"quantity"`      // Общ брой пуснати
-	SoldQuantity int     `json:"sold_quantity"` // Колко са продадени
+	Quantity     int     `json:"quantity"` // Важно: Quantity с главна буква
+	SoldQuantity int     `json:"sold_quantity"`
 }
 
-// 3. Дефиниция на Събитие
 type Event struct {
 	ID          int64     `json:"id"`
 	OrganizerID int64     `json:"organizer_id"`
 	Title       string    `json:"title"`
 	Description string    `json:"description"`
-	ImageURL    string    `json:"image_url"` // <--- НОВО ПОЛЕ
+	ImageURL    string    `json:"image_url"`
 	Location    Location  `json:"location"`
 	StartTime   time.Time `json:"start_time"`
 	EndTime     time.Time `json:"end_time"`
 	Status      string    `json:"status"`
-}
 
-type CreateEventRequest struct {
-	Title       string       `json:"title"`
-	Description string       `json:"description"`
-	ImageURL    string       `json:"image_url"` // <--- Организаторът праща линка тук
-	Location    Location     `json:"location"`
-	StartTime   time.Time    `json:"start_time"`
-	EndTime     time.Time    `json:"end_time"`
+	// Връзка към билетите (за да ги връщаме при GET заявка)
 	TicketTypes []TicketType `json:"ticket_types"`
 }
+
+// 2. DTOs (Data Transfer Objects)
+// Това са структурите, които очакваме от Frontend-а (React)
+
+// CreateEventRequest дефинира точно какво е нужно за създаване на събитие.
+// Тук няма ID или Status, защото потребителят не ги задава ръчно.
+type CreateEventRequest struct {
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	ImageURL    string    `json:"image_url"`
+	Location    Location  `json:"location"`
+	StartTime   time.Time `json:"start_time"`
+	EndTime     time.Time `json:"end_time"`
+
+	// React праща списък с билети при създаването
+	TicketTypes []TicketType `json:"ticket_types"`
+}
+
+// EventResponse (Опционално) - ако искаш да скриеш някои полета при връщане
+// Засега може да ползваме main Event struct за output.
