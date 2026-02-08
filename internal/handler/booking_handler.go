@@ -3,58 +3,68 @@ package handler
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 
-	// ⚠️ Провери дали пътят е верен (виж go.mod)
 	"github.com/username/eventhub/internal/domain"
 	"github.com/username/eventhub/internal/repository"
+	"github.com/username/eventhub/internal/websocket"
 )
 
 type BookingHandler struct {
-	Repo *repository.BookingRepository
+	Repo      *repository.BookingRepository
+	EventRepo *repository.EventRepository
+	Hub       *websocket.Hub
 }
 
-// Create обработва покупката на билет
 func (h *BookingHandler) Create(w http.ResponseWriter, r *http.Request) {
-	// 1. Взимаме ID на потребителя от контекста (сложено от AuthMiddleware)
 	userID, ok := r.Context().Value("user_id").(int64)
 	if !ok {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
 
-	// 2. Декодираме заявката
 	var req domain.CreateBookingRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "Invalid input", http.StatusBadRequest)
 		return
 	}
 
-	// 3. Създаваме структурата за базата данни
-	// Тук обединяваме UserID от токена с данните от заявката
+	event, err := h.EventRepo.GetEventByID(req.EventID)
+	if err != nil {
+		http.Error(w, "Event not found", http.StatusNotFound)
+		return
+	}
+
+	var price float64
+	for _, t := range event.TicketTypes {
+		if t.ID == req.TicketTypeID {
+			price = t.Price
+			break
+		}
+	}
+
 	booking := domain.Booking{
 		UserID:       userID,
 		EventID:      req.EventID,
 		TicketTypeID: req.TicketTypeID,
 		Quantity:     req.Quantity,
-		Status:       "confirmed", // Засега директно потвърждаваме
-		// TotalPrice ще се сметне или тук, или може да се подаде,
-		// но за по-просто приемаме, че идва или е 0 засега.
-		// В идеалния случай трябва да вземем цената от TicketType и да умножим.
-		TotalPrice: 0,
+		Status:       "confirmed",
+		TotalPrice:   price * float64(req.Quantity),
 	}
 
-	// 4. Викаме Repository (ОПРАВЕНО: подаваме само 1 аргумент и взимаме 2 резултата)
-	_, err := h.Repo.Create(booking)
+	_, err = h.Repo.Create(booking)
 	if err != nil {
 		http.Error(w, "Failed to create booking: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 
+	go h.Hub.Broadcast([]byte(`{"type":"ticket_update"}`))
+
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(map[string]string{"msg": "Booking successful"})
 }
 
-// List връща билетите на текущия потребител
 func (h *BookingHandler) List(w http.ResponseWriter, r *http.Request) {
 	userID, ok := r.Context().Value("user_id").(int64)
 	if !ok {
@@ -62,12 +72,58 @@ func (h *BookingHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// ОПРАВЕНО: Функцията в репозиторито се казва ListByUser, не List
 	bookings, err := h.Repo.ListByUser(userID)
 	if err != nil {
-		http.Error(w, "Failed to fetch bookings", http.StatusInternalServerError)
+		http.Error(w, "Failed to fetch bookings: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 
+	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(bookings)
+}
+
+func (h *BookingHandler) Cancel(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value("user_id").(int64)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	idStr := r.URL.Query().Get("id")
+	bookingID, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		http.Error(w, "Invalid booking ID", http.StatusBadRequest)
+		return
+	}
+
+	err = h.Repo.CancelBooking(bookingID, userID)
+	if err != nil {
+		http.Error(w, "Failed to cancel booking: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]string{"msg": "Booking cancelled successfully"})
+}
+
+func (h *BookingHandler) ListAttendees(w http.ResponseWriter, r *http.Request) {
+	idStr := r.URL.Query().Get("event_id")
+	eventID, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		http.Error(w, "Invalid event ID", http.StatusBadRequest)
+		return
+	}
+
+	attendees, err := h.Repo.ListAttendees(eventID)
+	if err != nil {
+		http.Error(w, "Failed to fetch attendees", http.StatusInternalServerError)
+		return
+	}
+
+	if attendees == nil {
+		attendees = []domain.Attendee{}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(attendees)
 }

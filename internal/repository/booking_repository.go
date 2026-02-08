@@ -18,42 +18,52 @@ func NewBookingRepository(db *sql.DB) *BookingRepository {
 
 // Create записва новата резервация
 func (r *BookingRepository) Create(b domain.Booking) (int64, error) {
-	// ВНИМАНИЕ: Тук използваме 'booking_date', а не 'created_at'!
-	query := `
+	tx, err := r.DB.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	queryBooking := `
 		INSERT INTO bookings (user_id, event_id, ticket_type_id, quantity, total_price, status, booking_date)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		RETURNING id`
 
 	var id int64
-	// Подаваме времето сега (time.Now()) за booking_date
-	err := r.DB.QueryRow(query,
-		b.UserID,
-		b.EventID,
-		b.TicketTypeID,
-		b.Quantity,
-		b.TotalPrice,
-		b.Status,
-		time.Now(), // Това отива в booking_date
+	err = tx.QueryRow(queryBooking,
+		b.UserID, b.EventID, b.TicketTypeID, b.Quantity, b.TotalPrice, b.Status, time.Now(),
 	).Scan(&id)
 
 	if err != nil {
 		return 0, fmt.Errorf("error creating booking: %w", err)
 	}
+
+	queryUpdateTicket := `UPDATE ticket_types SET sold_quantity = sold_quantity + $1 WHERE id = $2`
+	_, err = tx.Exec(queryUpdateTicket, b.Quantity, b.TicketTypeID)
+	if err != nil {
+		return 0, fmt.Errorf("error updating ticket count: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+
 	return id, nil
 }
 
-// ListByUser връща билетите на конкретен потребител
+// ListByUser - ТУК Е ПРОМЯНАТА ЗА ИМЕНАТА НА БИЛЕТИТЕ
 func (r *BookingRepository) ListByUser(userID int64) ([]domain.Booking, error) {
-	// Тук правим JOIN, за да вземем и заглавието/снимката на събитието
 	query := `
 		SELECT 
 			b.id, b.user_id, b.event_id, b.ticket_type_id, b.quantity, b.total_price, b.status, b.booking_date,
-			e.title, e.image_url
+			e.title, COALESCE(e.image_url, ''),
+			t.name  -- Взимаме и името на билета
 		FROM bookings b
 		JOIN events e ON b.event_id = e.id
+		JOIN ticket_types t ON b.ticket_type_id = t.id -- Връзка с ticket_types
 		WHERE b.user_id = $1
-		ORDER BY b.booking_date DESC`
-
+		ORDER BY b.booking_date DESC
+	`
 	rows, err := r.DB.Query(query, userID)
 	if err != nil {
 		return nil, err
@@ -63,10 +73,11 @@ func (r *BookingRepository) ListByUser(userID int64) ([]domain.Booking, error) {
 	var bookings []domain.Booking
 	for rows.Next() {
 		var b domain.Booking
-		// Сканираме booking_date, а не created_at
+		// Внимавай с реда на сканиране!
 		if err := rows.Scan(
 			&b.ID, &b.UserID, &b.EventID, &b.TicketTypeID, &b.Quantity, &b.TotalPrice, &b.Status, &b.BookingDate,
 			&b.EventTitle, &b.EventImage,
+			&b.TicketTypeName, // Сканираме името в новото поле
 		); err != nil {
 			return nil, err
 		}
@@ -74,4 +85,67 @@ func (r *BookingRepository) ListByUser(userID int64) ([]domain.Booking, error) {
 	}
 
 	return bookings, nil
+}
+
+func (r *BookingRepository) CancelBooking(bookingID, userID int64) error {
+	// 1. Започваме транзакция
+	tx, err := r.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	// 2. Първо трябва да видим кои билети връщаме и по колко бройки
+	var ticketTypeID int64
+	var quantity int
+
+	queryGet := `SELECT ticket_type_id, quantity FROM bookings WHERE id = $1 AND user_id = $2`
+	err = tx.QueryRow(queryGet, bookingID, userID).Scan(&ticketTypeID, &quantity)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return fmt.Errorf("booking not found or not owned by user")
+		}
+		return err
+	}
+
+	// 3. Изтриваме резервацията
+	_, err = tx.Exec(`DELETE FROM bookings WHERE id = $1`, bookingID)
+	if err != nil {
+		return err
+	}
+
+	// 4. Връщаме бройката обратно (намаляваме sold_quantity)
+	queryUpdate := `UPDATE ticket_types SET sold_quantity = sold_quantity - $1 WHERE id = $2`
+	_, err = tx.Exec(queryUpdate, quantity, ticketTypeID)
+	if err != nil {
+		return err
+	}
+
+	// 5. Готово
+	return tx.Commit()
+}
+func (r *BookingRepository) ListAttendees(eventID int64) ([]domain.Attendee, error) {
+	query := `
+		SELECT u.email, t.name, b.quantity, b.total_price
+		FROM bookings b
+		JOIN users u ON b.user_id = u.id
+		JOIN ticket_types t ON b.ticket_type_id = t.id
+		WHERE b.event_id = $1 AND b.status = 'confirmed'
+		ORDER BY b.booking_date DESC
+	`
+	rows, err := r.DB.Query(query, eventID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var attendees []domain.Attendee
+	for rows.Next() {
+		var a domain.Attendee
+		if err := rows.Scan(&a.UserEmail, &a.TicketName, &a.Quantity, &a.TotalPrice); err != nil {
+			return nil, err
+		}
+		attendees = append(attendees, a)
+	}
+	return attendees, nil
 }

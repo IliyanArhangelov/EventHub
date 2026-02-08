@@ -3,35 +3,62 @@ import Login from './Login';
 import Register from './Register';
 import EventList from './EventList';
 import CreateEvent from './CreateEvent';
-import MyBookings from './MyBookings'; // <--- 1. Импорт
+import MyBookings from './MyBookings';
+import MyCreatedEvents from './MyCreatedEvents';
+import EditEvent from './EditEvent';
+import AdminPanel from './AdminPanel';
 
 function Navigation() {
     const navigate = useNavigate();
     const token = localStorage.getItem('token');
+    const role = localStorage.getItem('role');
 
     const handleLogout = () => {
         localStorage.removeItem('token');
+        localStorage.removeItem('role');
         navigate('/login');
     };
 
     return (
         <nav style={{ padding: 20, background: '#333', color: 'white', marginBottom: 20, display: 'flex', alignItems: 'center' }}>
-            <Link to="/events" style={{ color: 'white', marginRight: 20, textDecoration: 'none', fontWeight: 'bold' }}>EVENT HUB</Link>
+            <Link to="/events" style={{ color: 'white', marginRight: 20, textDecoration: 'none', fontWeight: 'bold', fontSize: '1.2em' }}>
+                EVENT HUB
+            </Link>
 
-            <div style={{ marginLeft: 'auto' }}>
+            <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '15px' }}>
                 {!token ? (
                     <>
-                        <Link to="/login" style={{ color: 'white', marginRight: 20 }}>Login</Link>
-                        <Link to="/register" style={{ color: '#4caf50' }}>Register</Link>
+                        <Link to="/login" style={{ color: 'white', textDecoration: 'none' }}>Login</Link>
+                        <Link to="/register" style={{ color: '#4caf50', fontWeight: 'bold', textDecoration: 'none' }}>Register</Link>
                     </>
                 ) : (
                     <>
-                        {/* 2. Линк към Моите Билети */}
-                        <Link to="/my-bookings" style={{ color: 'white', marginRight: 20 }}>🎫 My Bookings</Link>
+                        <Link to="/my-bookings" style={{ color: 'white', textDecoration: 'none' }}>🎫 My Bookings</Link>
 
-                        <Link to="/create" style={{ color: 'yellow', marginRight: 20, fontWeight: 'bold' }}>+ Create Event</Link>
+                        {role === 'organizer' && (
+                            <>
+                                <Link to="/my-created-events" style={{ color: '#00bcd4', textDecoration: 'none', fontWeight: 'bold' }}>
+                                    📊 Dashboard
+                                </Link>
+                                <Link to="/create" style={{ color: '#ffeb3b', textDecoration: 'none', fontWeight: 'bold' }}>
+                                    + Create Event
+                                </Link>
+                            </>
+                        )}
 
-                        <button onClick={handleLogout} style={{ background: 'red', color: 'white', border: 'none', cursor: 'pointer', padding: '5px 10px' }}>
+                        {role === 'admin' && (
+                            <Link to="/admin" style={{ color: '#f44336', textDecoration: 'none', fontWeight: 'bold' }}>
+                                🛡️ Admin Panel
+                            </Link>
+                        )}
+
+                        <button
+                            onClick={handleLogout}
+                            style={{
+                                background: '#dc3545', color: 'white', border: 'none',
+                                cursor: 'pointer', padding: '8px 12px', borderRadius: '5px', fontWeight: 'bold'
+                            }}
+                        >
                             Logout
                         </button>
                     </>
@@ -48,13 +75,17 @@ function App() {
             <Routes>
                 <Route path="/register" element={<Register />} />
                 <Route path="/login" element={<Login />} />
-                <Route path="/create" element={<CreateEvent />} />
 
-                {/* 3. Новият път */}
+                <Route path="/" element={<EventList />} />
+                <Route path="/events" element={<EventList />} />
+
                 <Route path="/my-bookings" element={<MyBookings />} />
 
-                <Route path="/events" element={<EventList />} />
-                <Route path="/" element={<EventList />} />
+                <Route path="/create" element={<CreateEvent />} />
+                <Route path="/my-created-events" element={<MyCreatedEvents />} />
+                <Route path="/edit" element={<EditEvent />} />
+
+                <Route path="/admin" element={<AdminPanel />} />
             </Routes>
         </BrowserRouter>
     );

@@ -49,7 +49,7 @@ type CreateEventRequest struct {
 	StartTime   time.Time `json:"start_time"`
 	EndTime     time.Time `json:"end_time"`
 
-	// React праща списък с билети при създаването
+	// 👇 ТОВА Е ВАЖНОТО ПОЛЕ, УВЕРИ СЕ ЧЕ ГО ИМАШ:
 	TicketTypes []TicketType `json:"ticket_types"`
 }
 

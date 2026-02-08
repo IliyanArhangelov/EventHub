@@ -55,3 +55,27 @@ func (r *UserRepository) GetUserByEmail(email string) (*domain.User, error) {
 
 	return &u, nil
 }
+func (r *UserRepository) GetAllUsers() ([]domain.User, error) {
+	query := `SELECT id, email, role, created_at FROM users`
+	rows, err := r.DB.Query(query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var users []domain.User
+	for rows.Next() {
+		var u domain.User
+		err := rows.Scan(&u.ID, &u.Email, &u.Role, &u.CreatedAt)
+		if err != nil {
+			return nil, err
+		}
+		users = append(users, u)
+	}
+	return users, nil
+}
+
+func (r *UserRepository) DeleteUser(id int64) error {
+	_, err := r.DB.Exec(`DELETE FROM users WHERE id = $1`, id)
+	return err
+}

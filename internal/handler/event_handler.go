@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/username/eventhub/internal/domain"
@@ -13,37 +14,36 @@ type EventHandler struct {
 	Repo *repository.EventRepository
 }
 
-// CreateEvent обработва заявката за създаване на ново събитие
 func (h *EventHandler) CreateEvent(w http.ResponseWriter, r *http.Request) {
-	// 1. Взимаме ID-то на потребителя от контекста (защита)
 	userID, ok := r.Context().Value("user_id").(int64)
 	if !ok {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
 
-	// 2. Декодираме в REQUEST структурата (DTO)
-	// Това ни пази от това някой да прати фалшиво ID или Status
+	role, ok := r.Context().Value("role").(string)
+	if !ok || role != "organizer" {
+		http.Error(w, "Forbidden: Only organizers can create events", http.StatusForbidden)
+		return
+	}
+
 	var req domain.CreateEventRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "Invalid input JSON", http.StatusBadRequest)
 		return
 	}
 
-	// 3. Ръчно прехвърляне (Mapping) от DTO към Domain Entity
-	// Това е "досадната", но сигурна част.
 	event := domain.Event{
-		OrganizerID: userID, // Взимаме го от токена, не от JSON-а!
+		OrganizerID: userID,
 		Title:       req.Title,
 		Description: req.Description,
 		ImageURL:    req.ImageURL,
 		Location:    req.Location,
 		StartTime:   req.StartTime,
 		EndTime:     req.EndTime,
-		Status:      "active", // Ние определяме статуса, не потребителят
+		Status:      "active",
 	}
 
-	// Валидация на дати (Simple Logic)
 	if event.StartTime.IsZero() {
 		event.StartTime = time.Now()
 	}
@@ -51,8 +51,6 @@ func (h *EventHandler) CreateEvent(w http.ResponseWriter, r *http.Request) {
 		event.EndTime = event.StartTime.Add(2 * time.Hour)
 	}
 
-	// 4. Запис в базата чрез Repository-то
-	// Подаваме req.TicketTypes отделно, защото Repository-то ги очаква
 	id, err := h.Repo.CreateEvent(event, req.TicketTypes)
 	if err != nil {
 		http.Error(w, "Failed to create event: "+err.Error(), http.StatusInternalServerError)
@@ -66,20 +64,122 @@ func (h *EventHandler) CreateEvent(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ListEvents връща списък с всички активни събития
 func (h *EventHandler) ListEvents(w http.ResponseWriter, r *http.Request) {
-	events, err := h.Repo.ListEvents()
+
+	queryParam := r.URL.Query().Get("q")
+
+	events, err := h.Repo.ListActiveEvents(queryParam)
 	if err != nil {
-		http.Error(w, "Server error fetching events", http.StatusInternalServerError)
+		http.Error(w, "Failed to fetch events: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	if events == nil {
+		events = []domain.Event{}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(events)
+}
+
+func (h *EventHandler) ListMyEvents(w http.ResponseWriter, r *http.Request) {
+
+	userID, ok := r.Context().Value("user_id").(int64)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	role, ok := r.Context().Value("role").(string)
+	if !ok || role != "organizer" {
+		http.Error(w, "Forbidden: Only organizers can see this", http.StatusForbidden)
+		return
+	}
+
+	events, err := h.Repo.ListByOrganizer(userID)
+	if err != nil {
+		http.Error(w, "Failed to fetch events: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	// Ако няма събития, връщаме празен масив вместо null
 	if events == nil {
-		w.Write([]byte("[]"))
+		events = []domain.Event{}
+	}
+	json.NewEncoder(w).Encode(events)
+}
+
+func (h *EventHandler) CancelEvent(w http.ResponseWriter, r *http.Request) {
+	userID := r.Context().Value("user_id").(int64)
+	role := r.Context().Value("role").(string)
+
+	idStr := r.URL.Query().Get("id")
+	eventID, _ := strconv.ParseInt(idStr, 10, 64)
+
+	event, _ := h.Repo.GetEventByID(eventID)
+
+	if role != "admin" && event.OrganizerID != userID {
+		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
 
-	json.NewEncoder(w).Encode(events)
+	err := h.Repo.CancelEvent(eventID, event.OrganizerID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+func (h *EventHandler) GetAttendees(w http.ResponseWriter, r *http.Request) {
+
+	organizerID := r.Context().Value("user_id").(int64)
+
+	idStr := r.URL.Query().Get("id")
+	eventID, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		http.Error(w, "Invalid event ID", http.StatusBadRequest)
+		return
+	}
+
+	event, err := h.Repo.GetEventByID(eventID)
+	if err != nil {
+		http.Error(w, "Event not found", http.StatusNotFound)
+		return
+	}
+	if event.OrganizerID != organizerID {
+		http.Error(w, "Forbidden: You are not the organizer of this event", http.StatusForbidden)
+		return
+	}
+
+}
+
+func (h *EventHandler) UpdateEvent(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value("user_id").(int64)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	role, ok := r.Context().Value("role").(string)
+	if !ok || role != "organizer" {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+
+	var req domain.Event
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid input", http.StatusBadRequest)
+		return
+	}
+
+	req.OrganizerID = userID
+
+	if err := h.Repo.UpdateEvent(req); err != nil {
+		http.Error(w, "Failed to update event: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]string{"msg": "Event updated successfully"})
 }

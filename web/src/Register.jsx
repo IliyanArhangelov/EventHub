@@ -59,6 +59,7 @@ function Register() {
                     >
                         <option value="user">Client (User)</option>
                         <option value="organizer">Organizer</option>
+                        <option value="admin">Administrator</option>
                     </select>
                 </label>
 

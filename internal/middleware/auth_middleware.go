@@ -9,7 +9,6 @@ import (
 )
 
 // AuthMiddleware проверява дали потребителят има валиден токен.
-// Сега приема и 'secretKey' като втори аргумент.
 func AuthMiddleware(next http.Handler, secretKey string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 1. Взимаме Authorization хедъра
@@ -40,25 +39,33 @@ func AuthMiddleware(next http.Handler, secretKey string) http.Handler {
 			return
 		}
 
-		// 4. Взимаме User ID от токена (claims)
+		// 4. Взимаме данните (Claims) от токена
 		claims, ok := token.Claims.(jwt.MapClaims)
 		if !ok {
 			http.Error(w, "Unauthorized: Invalid claims", http.StatusUnauthorized)
 			return
 		}
 
-		// Тъй като JSON числата са float64, трябва да го конвертираме към int64
+		// Взимаме User ID (JSON числата са float64)
 		userIDFloat, ok := claims["user_id"].(float64)
 		if !ok {
 			http.Error(w, "Unauthorized: Invalid user ID in token", http.StatusUnauthorized)
 			return
 		}
-		userID := int64(userIDFloat)
 
-		// 5. Запазваме ID-то в контекста, за да го ползват хендлърите (CreateEvent, Booking и т.н.)
-		ctx := context.WithValue(r.Context(), "user_id", userID)
+		// --- ВЗИМАНЕ НА РОЛЯТА ---
+		// Ако няма роля в токена, приемаме, че е обикновен 'user'
+		role, ok := claims["role"].(string)
+		if !ok {
+			role = "user"
+		}
+		// -------------------------
 
-		// 6. Продължаваме към следващия хендлър с новия контекст
+		// 5. Слагаме ID-то и Ролята в контекста на заявката
+		ctx := context.WithValue(r.Context(), "user_id", int64(userIDFloat))
+		ctx = context.WithValue(ctx, "role", role) // <--- Вече имаме и ролята
+
+		// Продължаваме към следващия хендлър с новия контекст
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

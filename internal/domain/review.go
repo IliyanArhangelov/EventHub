@@ -2,26 +2,19 @@ package domain
 
 import "time"
 
-type EventReview struct {
+type Review struct {
 	ID        int64     `json:"id"`
 	UserID    int64     `json:"user_id"`
 	EventID   int64     `json:"event_id"`
-	Rating    int       `json:"rating"` // 1-5
+	Rating    int       `json:"rating"`
 	Comment   string    `json:"comment"`
 	CreatedAt time.Time `json:"created_at"`
+
+	UserEmail string `json:"user_email,omitempty"`
 }
 
-type OrganizerReview struct {
-	ID          int64     `json:"id"`
-	ReviewerID  int64     `json:"reviewer_id"`
-	OrganizerID int64     `json:"organizer_id"`
-	Rating      int       `json:"rating"`
-	Comment     string    `json:"comment"`
-	CreatedAt   time.Time `json:"created_at"`
-}
-
-type ReviewRequest struct {
-	TargetID int64  `json:"target_id"` // EventID или OrganizerID
+type CreateReviewRequest struct {
+	TargetID int64  `json:"target_id"`
 	Rating   int    `json:"rating"`
 	Comment  string `json:"comment"`
 }
