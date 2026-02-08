@@ -8,7 +8,6 @@ import (
 	_ "github.com/lib/pq"
 )
 
-// ЕТО ТОВА Е ВЕРНИЯТ НИЗ ОТ ТВОЯТА КОНФИГУРАЦИЯ:
 const connectionString = "postgres://eventuser:eventpassword@localhost:5432/eventhub_db?sslmode=disable"
 
 func main() {
@@ -24,7 +23,6 @@ func main() {
 
 	fmt.Println("🚀 Deleting all old tables...")
 
-	// Изтриваме старите таблици, за да махнем грешките
 	query := `
 		DROP TABLE IF EXISTS reviews CASCADE;
 		DROP TABLE IF EXISTS bookings CASCADE;

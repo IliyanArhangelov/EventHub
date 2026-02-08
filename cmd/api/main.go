@@ -54,6 +54,7 @@ func main() {
 		}
 	})
 
+	mux.HandleFunc("/events/detail", eventHandler.GetEventByID)
 	mux.Handle("/events/cancel", middleware.AuthMiddleware(http.HandlerFunc(eventHandler.CancelEvent), jwtSecret))
 	mux.Handle("/organizer/events", middleware.AuthMiddleware(http.HandlerFunc(eventHandler.ListMyEvents), jwtSecret))
 	mux.Handle("/organizer/attendees", middleware.AuthMiddleware(http.HandlerFunc(bookingHandler.ListAttendees), jwtSecret))

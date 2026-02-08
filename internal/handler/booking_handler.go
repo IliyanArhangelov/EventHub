@@ -74,8 +74,12 @@ func (h *BookingHandler) List(w http.ResponseWriter, r *http.Request) {
 
 	bookings, err := h.Repo.ListByUser(userID)
 	if err != nil {
-		http.Error(w, "Failed to fetch bookings: "+err.Error(), http.StatusInternalServerError)
+		http.Error(w, "Failed to fetch bookings", http.StatusInternalServerError)
 		return
+	}
+
+	if bookings == nil {
+		bookings = []domain.Booking{}
 	}
 
 	w.Header().Set("Content-Type", "application/json")

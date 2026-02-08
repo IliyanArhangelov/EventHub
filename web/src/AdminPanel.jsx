@@ -9,14 +9,15 @@ function AdminPanel() {
     useEffect(() => {
         const fetchData = async () => {
             try {
-                const [usersRes, eventsRes] = await Promise.all([
-                    api.get('/admin/users'),
-                    api.get('/events')
-                ]);
-                setUsers(usersRes.data || []);
-                setEvents(eventsRes.data || []);
+                const usersRes = await api.get('/admin/users');
+                setUsers(Array.isArray(usersRes.data) ? usersRes.data : []);
+
+                const eventsRes = await api.get('/events');
+                setEvents(Array.isArray(eventsRes.data) ? eventsRes.data : []);
             } catch (err) {
                 console.error(err);
+                setUsers([]);
+                setEvents([]);
             } finally {
                 setLoading(false);
             }
@@ -24,109 +25,103 @@ function AdminPanel() {
         fetchData();
     }, []);
 
-    const handleDeleteUser = async (id) => {
-        if (!window.confirm("Delete?")) return;
+    const deleteUser = async (id) => {
+        if (!window.confirm("Изтриване на потребител?")) return;
         try {
             await api.delete(`/admin/users?id=${id}`);
-            setUsers(users.filter(u => u.id !== id));
+            setUsers(prev => prev.filter(u => u.id !== id));
         } catch (err) {
             alert("Грешка при изтриване");
         }
     };
 
-    const handleCancelEvent = async (id) => {
-        if (!window.confirm("Сигурни ли сте, че искате да отмените това събитие?")) return;
+    const cancelEvent = async (id) => {
+        if (!window.confirm("Отмяна на събитието?")) return;
         try {
             await api.post(`/events/cancel?id=${id}`);
             const res = await api.get('/events');
-            setEvents(res.data || []);
+            setEvents(Array.isArray(res.data) ? res.data : []);
         } catch (err) {
-            alert("Грешка при отмяна");
+            alert("Грешка при модерация");
         }
     };
 
-    if (loading) return <div style={{ color: 'white', padding: 20 }}>Зареждане...</div>;
+    if (loading) return <div style={{ color: 'white', padding: 20, textAlign: 'center' }}>Зареждане...</div>;
 
     return (
         <div style={{ padding: '20px', color: 'white' }}>
-            <h1>🛡️ Административен Панел</h1>
+            <h1 style={{ textAlign: 'center', marginBottom: '40px' }}>🛡️ Административен контрол</h1>
 
-            <section style={{ marginBottom: '40px' }}>
-                <h2>👤 Управление на потребители</h2>
-                <table style={{ width: '100%', borderCollapse: 'collapse', background: '#2a2a2a', borderRadius: '8px', overflow: 'hidden' }}>
-                    <thead style={{ background: '#444' }}>
-                    <tr>
-                        <th style={{ padding: '12px', textAlign: 'left' }}>Email</th>
-                        <th style={{ padding: '12px', textAlign: 'left' }}>Роля</th>
-                        <th style={{ padding: '12px', textAlign: 'left' }}>Дата на регистрация</th>
-                        <th style={{ padding: '12px', textAlign: 'center' }}>Действия</th>
-                    </tr>
-                    </thead>
-                    <tbody>
-                    {users.map(u => (
-                        <tr key={u.id} style={{ borderBottom: '1px solid #333' }}>
-                            <td style={{ padding: '12px' }}>{u.email}</td>
-                            <td style={{ padding: '12px' }}>
-                                    <span style={{
-                                        padding: '4px 8px',
-                                        borderRadius: '4px',
-                                        background: u.role === 'admin' ? '#d32f2f' : u.role === 'organizer' ? '#1976d2' : '#388e3c',
-                                        fontSize: '0.85em'
-                                    }}>
-                                        {u.role.toUpperCase()}
-                                    </span>
-                            </td>
-                            <td style={{ padding: '12px' }}>{new Date(u.created_at).toLocaleDateString()}</td>
-                            <td style={{ padding: '12px', textAlign: 'center' }}>
-                                <button
-                                    onClick={() => handleDeleteUser(u.id)}
-                                    style={{ background: '#f44336', color: 'white', border: 'none', padding: '6px 12px', borderRadius: '4px', cursor: 'pointer' }}
-                                >
-                                    Изтрий
-                                </button>
-                            </td>
+            <section style={{ marginBottom: '50px' }}>
+                <h2 style={{ borderBottom: '1px solid #444', paddingBottom: '10px' }}>👤 Потребители</h2>
+                <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', background: '#2a2a2a', borderRadius: '8px' }}>
+                        <thead style={{ background: '#333' }}>
+                        <tr>
+                            <th style={{ padding: '15px', textAlign: 'left' }}>Имейл</th>
+                            <th style={{ padding: '15px', textAlign: 'left' }}>Роля</th>
+                            <th style={{ padding: '15px', textAlign: 'center' }}>Действие</th>
                         </tr>
-                    ))}
-                    </tbody>
-                </table>
+                        </thead>
+                        <tbody>
+                        {users.length > 0 ? users.map(u => (
+                            <tr key={u.id} style={{ borderBottom: '1px solid #444' }}>
+                                <td style={{ padding: '15px' }}>{u.email}</td>
+                                <td style={{ padding: '15px' }}>
+                                        <span style={{
+                                            padding: '4px 8px', borderRadius: '4px', fontSize: '0.8em',
+                                            background: u.role === 'admin' ? '#d32f2f' : '#444'
+                                        }}>
+                                            {u.role.toUpperCase()}
+                                        </span>
+                                </td>
+                                <td style={{ padding: '15px', textAlign: 'center' }}>
+                                    <button
+                                        onClick={() => deleteUser(u.id)}
+                                        style={{ background: '#ff4d4d', color: 'white', border: 'none', padding: '6px 12px', borderRadius: '4px', cursor: 'pointer' }}
+                                    >
+                                        Изтрий
+                                    </button>
+                                </td>
+                            </tr>
+                        )) : <tr><td colSpan="3" style={{ padding: '20px', textAlign: 'center' }}>Няма намерени потребители</td></tr>}
+                        </tbody>
+                    </table>
+                </div>
             </section>
 
             <section>
-                <h2>📅 Модерация на събития</h2>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-                    {events.map(ev => (
+                <h2 style={{ borderBottom: '1px solid #444', paddingBottom: '10px' }}>📅 Модерация на събития</h2>
+                <div style={{ display: 'grid', gap: '15px' }}>
+                    {events.length > 0 ? events.map(ev => (
                         <div key={ev.id} style={{
-                            background: '#2a2a2a',
-                            padding: '15px',
-                            borderRadius: '8px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            border: ev.status === 'cancelled' ? '1px solid #f44336' : '1px solid #444'
+                            background: '#2a2a2a', padding: '15px', borderRadius: '8px',
+                            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                            border: ev.status === 'cancelled' ? '1px solid #ff4d4d' : '1px solid #444'
                         }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
                                 <img
-                                    src={ev.image_url || 'https://via.placeholder.com/100x60'}
+                                    src={ev.image_url || 'https://via.placeholder.com/120x80'}
                                     style={{ width: '100px', height: '60px', objectFit: 'cover', borderRadius: '4px' }}
-                                    alt={ev.title}
+                                    alt=""
                                 />
                                 <div>
                                     <h3 style={{ margin: '0 0 5px 0' }}>{ev.title}</h3>
-                                    <p style={{ margin: 0, color: '#aaa', fontSize: '0.9em' }}>Статус: {ev.status}</p>
+                                    <span style={{ color: ev.status === 'active' ? '#4caf50' : '#ff4d4d', fontSize: '0.9em' }}>
+                                        {ev.status.toUpperCase()}
+                                    </span>
                                 </div>
                             </div>
-                            <div>
-                                {ev.status === 'active' && (
-                                    <button
-                                        onClick={() => handleCancelEvent(ev.id)}
-                                        style={{ background: '#ff9800', color: 'black', border: 'none', padding: '8px 16px', borderRadius: '4px', fontWeight: 'bold', cursor: 'pointer' }}
-                                    >
-                                        Откажи събитие
-                                    </button>
-                                )}
-                            </div>
+                            {ev.status === 'active' && (
+                                <button
+                                    onClick={() => cancelEvent(ev.id)}
+                                    style={{ background: '#f57c00', color: 'white', border: 'none', padding: '10px 20px', borderRadius: '5px', fontWeight: 'bold', cursor: 'pointer' }}
+                                >
+                                    Откажи
+                                </button>
+                            )}
                         </div>
-                    ))}
+                    )) : <p style={{ textAlign: 'center', color: '#888' }}>Няма активни събития</p>}
                 </div>
             </section>
         </div>

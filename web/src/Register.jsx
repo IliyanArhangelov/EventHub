@@ -11,7 +11,6 @@ function Register() {
     const handleRegister = async (e) => {
         e.preventDefault();
         try {
-            // Изпращаме заявка към Go backend-a: POST /register
             await api.post('/register', {
                 email,
                 password,
@@ -19,7 +18,7 @@ function Register() {
             });
 
             alert("Registration successful! Please log in.");
-            navigate('/login'); // Препращаме към Login страницата
+            navigate('/login');
         } catch (error) {
             console.error(error);
             alert("Registration failed! Email might be taken.");

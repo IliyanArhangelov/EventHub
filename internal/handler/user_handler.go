@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/username/eventhub/internal/domain"
 	"github.com/username/eventhub/internal/repository"
 )
 
@@ -23,6 +24,10 @@ func (h *UserHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+
+	if users == nil {
+		users = []domain.User{}
 	}
 
 	w.Header().Set("Content-Type", "application/json")

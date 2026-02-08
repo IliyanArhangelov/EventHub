@@ -16,7 +16,6 @@ func NewBookingRepository(db *sql.DB) *BookingRepository {
 	return &BookingRepository{DB: db}
 }
 
-// Create записва новата резервация
 func (r *BookingRepository) Create(b domain.Booking) (int64, error) {
 	tx, err := r.DB.Begin()
 	if err != nil {
@@ -51,7 +50,6 @@ func (r *BookingRepository) Create(b domain.Booking) (int64, error) {
 	return id, nil
 }
 
-// ListByUser - ТУК Е ПРОМЯНАТА ЗА ИМЕНАТА НА БИЛЕТИТЕ
 func (r *BookingRepository) ListByUser(userID int64) ([]domain.Booking, error) {
 	query := `
 		SELECT 
@@ -88,14 +86,12 @@ func (r *BookingRepository) ListByUser(userID int64) ([]domain.Booking, error) {
 }
 
 func (r *BookingRepository) CancelBooking(bookingID, userID int64) error {
-	// 1. Започваме транзакция
 	tx, err := r.DB.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 
-	// 2. Първо трябва да видим кои билети връщаме и по колко бройки
 	var ticketTypeID int64
 	var quantity int
 
@@ -108,20 +104,17 @@ func (r *BookingRepository) CancelBooking(bookingID, userID int64) error {
 		return err
 	}
 
-	// 3. Изтриваме резервацията
 	_, err = tx.Exec(`DELETE FROM bookings WHERE id = $1`, bookingID)
 	if err != nil {
 		return err
 	}
 
-	// 4. Връщаме бройката обратно (намаляваме sold_quantity)
 	queryUpdate := `UPDATE ticket_types SET sold_quantity = sold_quantity - $1 WHERE id = $2`
 	_, err = tx.Exec(queryUpdate, quantity, ticketTypeID)
 	if err != nil {
 		return err
 	}
 
-	// 5. Готово
 	return tx.Commit()
 }
 func (r *BookingRepository) ListAttendees(eventID int64) ([]domain.Attendee, error) {

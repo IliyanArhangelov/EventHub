@@ -12,11 +12,9 @@ function Login() {
         try {
             const response = await api.post('/login', { email, password });
 
-            // 1. Запазваме токена И РОЛЯТА
             localStorage.setItem('token', response.data.token);
-            localStorage.setItem('role', response.data.role); // <--- НОВО
+            localStorage.setItem('role', response.data.role);
 
-            // 2. Пренасочваме
             navigate('/events');
 
         } catch (error) {

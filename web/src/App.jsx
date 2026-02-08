@@ -7,6 +7,7 @@ import MyBookings from './MyBookings';
 import MyCreatedEvents from './MyCreatedEvents';
 import EditEvent from './EditEvent';
 import AdminPanel from './AdminPanel';
+import EventDetails from './EventDetails';
 
 function Navigation() {
     const navigate = useNavigate();
@@ -20,7 +21,19 @@ function Navigation() {
     };
 
     return (
-        <nav style={{ padding: 20, background: '#333', color: 'white', marginBottom: 20, display: 'flex', alignItems: 'center' }}>
+        <nav style={{
+            padding: '15px 20px',
+            background: '#333',
+            color: 'white',
+            display: 'flex',
+            alignItems: 'center',
+            position: 'sticky',
+            top: 0,
+            zIndex: 1000,
+            boxShadow: '0 2px 10px rgba(0,0,0,0.5)',
+            width: '100%',
+            boxSizing: 'border-box'
+        }}>
             <Link to="/events" style={{ color: 'white', marginRight: 20, textDecoration: 'none', fontWeight: 'bold', fontSize: '1.2em' }}>
                 EVENT HUB
             </Link>
@@ -72,21 +85,21 @@ function App() {
     return (
         <BrowserRouter>
             <Navigation />
-            <Routes>
-                <Route path="/register" element={<Register />} />
-                <Route path="/login" element={<Login />} />
-
-                <Route path="/" element={<EventList />} />
-                <Route path="/events" element={<EventList />} />
-
-                <Route path="/my-bookings" element={<MyBookings />} />
-
-                <Route path="/create" element={<CreateEvent />} />
-                <Route path="/my-created-events" element={<MyCreatedEvents />} />
-                <Route path="/edit" element={<EditEvent />} />
-
-                <Route path="/admin" element={<AdminPanel />} />
-            </Routes>
+            {}
+            <div style={{ padding: '20px' }}>
+                <Routes>
+                    <Route path="/register" element={<Register />} />
+                    <Route path="/login" element={<Login />} />
+                    <Route path="/" element={<EventList />} />
+                    <Route path="/events" element={<EventList />} />
+                    <Route path="/events/:id" element={<EventDetails />} />
+                    <Route path="/my-bookings" element={<MyBookings />} />
+                    <Route path="/create" element={<CreateEvent />} />
+                    <Route path="/my-created-events" element={<MyCreatedEvents />} />
+                    <Route path="/edit" element={<EditEvent />} />
+                    <Route path="/admin" element={<AdminPanel />} />
+                </Routes>
+            </div>
         </BrowserRouter>
     );
 }
