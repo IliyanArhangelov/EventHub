@@ -8,53 +8,47 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-func AuthMiddleware(next http.Handler, secretKey string) http.Handler {
+func AuthMiddleware(next http.Handler, secret string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authHeader := r.Header.Get("Authorization")
 		if authHeader == "" {
-			http.Error(w, "Unauthorized: Missing token", http.StatusUnauthorized)
+			http.Error(w, "Missing authorization header", http.StatusUnauthorized)
 			return
 		}
 
-		tokenString := strings.TrimPrefix(authHeader, "Bearer ")
-		if tokenString == authHeader {
-			http.Error(w, "Unauthorized: Invalid token format", http.StatusUnauthorized)
+		parts := strings.Split(authHeader, " ")
+		if len(parts) != 2 || parts[0] != "Bearer" {
+			http.Error(w, "Invalid authorization format", http.StatusUnauthorized)
 			return
 		}
 
+		tokenString := parts[1]
 		token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
-			if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-				return nil, http.ErrAbortHandler
-			}
-			return []byte(secretKey), nil
+			return []byte(secret), nil
 		})
 
 		if err != nil || !token.Valid {
-			http.Error(w, "Unauthorized: Invalid token", http.StatusUnauthorized)
+			http.Error(w, "Invalid or expired token", http.StatusUnauthorized)
 			return
 		}
 
 		claims, ok := token.Claims.(jwt.MapClaims)
 		if !ok {
-			http.Error(w, "Unauthorized: Invalid claims", http.StatusUnauthorized)
+			http.Error(w, "Invalid token claims", http.StatusUnauthorized)
 			return
 		}
 
-		userIDFloat, ok := claims["user_id"].(float64)
-		if !ok {
-			http.Error(w, "Unauthorized: Invalid user ID in token", http.StatusUnauthorized)
-			return
-		}
+		userIDFloat, ok1 := claims["user_id"].(float64)
+		role, ok2 := claims["role"].(string)
 
-		role, ok := claims["role"].(string)
-		if !ok {
-			role = "user"
+		if !ok1 || !ok2 {
+			http.Error(w, "Invalid token data", http.StatusUnauthorized)
+			return
 		}
 
 		ctx := context.WithValue(r.Context(), "user_id", int64(userIDFloat))
 		ctx = context.WithValue(ctx, "role", role)
 
-		next.ServeHTTP(w, r.WithContext(ctx))
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
