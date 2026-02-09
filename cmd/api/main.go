@@ -2,71 +2,98 @@ package main
 
 import (
 	"database/sql"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 
-	"github.com/joho/godotenv"
-	_ "github.com/lib/pq"
 	"github.com/username/eventhub/internal/handler"
 	"github.com/username/eventhub/internal/middleware"
 	"github.com/username/eventhub/internal/repository"
 	"github.com/username/eventhub/internal/websocket"
+
+	_ "github.com/lib/pq"
 )
 
 func main() {
-	godotenv.Load()
-	db, err := sql.Open("postgres", os.Getenv("DB_DSN"))
+	connStr := os.Getenv("DB_DSN")
+	if connStr == "" {
+		connStr = "postgres://eventuser:eventpassword@localhost:5432/eventhub_db?sslmode=disable"
+	}
+
+	db, err := sql.Open("postgres", connStr)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer db.Close()
-	jwtSecret := os.Getenv("JWT_SECRET")
+
+	if err := db.Ping(); err != nil {
+		log.Fatal(err)
+	}
+
+	userRepo := repository.NewUserRepository(db)
+	eventRepo := repository.NewEventRepository(db)
+	bookingRepo := repository.NewBookingRepository(db)
+	reviewRepo := repository.NewReviewRepository(db)
+
 	hub := websocket.NewHub()
 	go hub.Run()
-	userRepo := &repository.UserRepository{DB: db}
-	eventRepo := &repository.EventRepository{DB: db}
-	bookingRepo := &repository.BookingRepository{DB: db}
-	reviewRepo := &repository.ReviewRepository{DB: db}
-	authHandler := &handler.AuthHandler{Repo: userRepo, Secret: jwtSecret}
+
+	secret := os.Getenv("JWT_SECRET")
+	if secret == "" {
+		secret = "default-secret-key"
+	}
+
+	authHandler := &handler.AuthHandler{Repo: userRepo, Secret: secret}
 	eventHandler := &handler.EventHandler{Repo: eventRepo}
 	bookingHandler := &handler.BookingHandler{Repo: bookingRepo, EventRepo: eventRepo, Hub: hub}
 	reviewHandler := &handler.ReviewHandler{Repo: reviewRepo}
 	userHandler := &handler.UserHandler{Repo: userRepo}
-	mux := http.NewServeMux()
-	mux.HandleFunc("/register", authHandler.Register)
-	mux.HandleFunc("/login", authHandler.Login)
-	mux.HandleFunc("/events", eventHandler.ListEvents)
-	mux.HandleFunc("/events/detail", eventHandler.GetEventByID)
-	mux.HandleFunc("/reviews/event", reviewHandler.GetEventReviews)
-	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
+
+	wsHandler := func(w http.ResponseWriter, r *http.Request) {
 		websocket.ServeWs(hub, w, r)
-	})
-	protected := http.NewServeMux()
-	protected.HandleFunc("/events/create", eventHandler.CreateEvent)
-	protected.HandleFunc("/events/cancel", eventHandler.CancelEvent)
-	protected.HandleFunc("/events/update", eventHandler.UpdateEvent)
-	protected.HandleFunc("/organizer/events", eventHandler.ListMyEvents)
-	protected.HandleFunc("/bookings", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost {
-			bookingHandler.Create(w, r)
-		} else if r.Method == http.MethodDelete {
-			bookingHandler.Cancel(w, r)
-		}
-	})
-	protected.HandleFunc("/my-bookings", bookingHandler.List)
-	protected.HandleFunc("/reviews/event/create", reviewHandler.CreateReview)
-	protected.HandleFunc("/admin/users", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
-			userHandler.ListUsers(w, r)
-		} else if r.Method == http.MethodDelete {
-			userHandler.DeleteUser(w, r)
-		}
-	})
-	protected.HandleFunc("/admin/bookings", bookingHandler.ListAll)
-	mux.Handle("/", middleware.AuthMiddleware(protected, jwtSecret))
-	log.Println("Server started on :8080")
-	http.ListenAndServe(":8080", middleware.EnableCORS(mux))
+	}
+
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("POST /register", authHandler.Register)
+	mux.HandleFunc("POST /login", authHandler.Login)
+	mux.HandleFunc("GET /events", eventHandler.ListEvents)
+	mux.HandleFunc("GET /events/detail", eventHandler.GetEventByID)
+	mux.HandleFunc("GET /reviews/event", reviewHandler.GetEventReviews)
+	mux.HandleFunc("/ws", wsHandler)
+	mux.HandleFunc("POST /upload", handler.UploadFile)
+
+	mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir("uploads"))))
+
+	protected := middleware.AuthMiddleware
+
+	mux.Handle("POST /events", protected(http.HandlerFunc(eventHandler.CreateEvent), secret))
+	mux.Handle("PUT /events", protected(http.HandlerFunc(eventHandler.UpdateEvent), secret))
+	mux.Handle("POST /events/cancel", protected(http.HandlerFunc(eventHandler.CancelEvent), secret))
+	mux.Handle("GET /organizer/events", protected(http.HandlerFunc(eventHandler.ListMyEvents), secret))
+
+	mux.Handle("POST /bookings", protected(http.HandlerFunc(bookingHandler.Create), secret))
+	mux.Handle("GET /my-bookings", protected(http.HandlerFunc(bookingHandler.List), secret))
+	mux.Handle("DELETE /bookings", protected(http.HandlerFunc(bookingHandler.Cancel), secret))
+	mux.Handle("GET /bookings/attendees", protected(http.HandlerFunc(bookingHandler.ListAttendees), secret))
+
+	mux.Handle("POST /reviews/event", protected(http.HandlerFunc(reviewHandler.CreateReview), secret))
+
+	mux.Handle("GET /admin/users", protected(http.HandlerFunc(userHandler.ListUsers), secret))
+	mux.Handle("DELETE /admin/users", protected(http.HandlerFunc(userHandler.DeleteUser), secret))
+	mux.Handle("GET /admin/bookings", protected(http.HandlerFunc(bookingHandler.ListAll), secret))
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+
+	fmt.Println("Server started on port " + port)
+
+	handler := middleware.EnableCORS(mux)
+
+	log.Fatal(http.ListenAndServe(":"+port, handler))
 }
 
 func initDB(db *sql.DB) error {
@@ -76,7 +103,7 @@ func initDB(db *sql.DB) error {
 		email TEXT UNIQUE NOT NULL,
 		password_hash TEXT NOT NULL,
 		role TEXT NOT NULL DEFAULT 'user',
-		created_at TIMESTAMP DEFAULT NOW()
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 	);
 	CREATE TABLE IF NOT EXISTS locations (
 		id SERIAL PRIMARY KEY,
@@ -127,15 +154,4 @@ func initDB(db *sql.DB) error {
 	return err
 }
 
-func corsMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "http://localhost:5173")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
-		if r.Method == "OPTIONS" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
+//5173

@@ -1,75 +1,57 @@
 import { useState } from 'react';
-import api from './api'; // Използваме нашата конфигурация на axios
-import { useNavigate } from 'react-router-dom';
+import api from './api';
+import { useNavigate, Link } from 'react-router-dom';
 
 function Register() {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
-    const [role, setRole] = useState('user'); // По подразбиране е 'user'
+    const [role, setRole] = useState('user');
     const navigate = useNavigate();
 
     const handleRegister = async (e) => {
         e.preventDefault();
         try {
-            await api.post('/register', {
-                email,
-                password,
-                role
-            });
-
-            alert("Registration successful! Please log in.");
+            await api.post('/register', { email, password, role });
+            alert("Успешна регистрация!");
             navigate('/login');
         } catch (error) {
-            console.error(error);
-            alert("Registration failed! Email might be taken.");
+            alert("Грешка при регистрация!");
         }
     };
 
     return (
-        <div style={{ padding: 20, maxWidth: 400, margin: '0 auto' }}>
-            <h2>Create Account</h2>
-            <form onSubmit={handleRegister} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-
-                <input
-                    type="email"
-                    placeholder="Email"
-                    value={email}
-                    onChange={e => setEmail(e.target.value)}
-                    required
-                    style={{ padding: 8 }}
-                />
-
-                <input
-                    type="password"
-                    placeholder="Password"
-                    value={password}
-                    onChange={e => setPassword(e.target.value)}
-                    required
-                    style={{ padding: 8 }}
-                />
-
-                {/* Избор на Роля */}
-                <label>
-                    Register as:
-                    <select
-                        value={role}
-                        onChange={e => setRole(e.target.value)}
-                        style={{ marginLeft: 10, padding: 5 }}
-                    >
-                        <option value="user">Client (User)</option>
-                        <option value="organizer">Organizer</option>
-                        <option value="admin">Administrator</option>
+        <div className="auth-container">
+            <div className="auth-card">
+                <h2 style={{ textAlign: 'center', marginBottom: '30px' }}>Създай профил</h2>
+                <form onSubmit={handleRegister}>
+                    <label>Имейл</label>
+                    <input
+                        type="email"
+                        placeholder="email@example.com"
+                        value={email}
+                        onChange={e => setEmail(e.target.value)}
+                        required
+                    />
+                    <label>Парола</label>
+                    <input
+                        type="password"
+                        placeholder="••••••••"
+                        value={password}
+                        onChange={e => setPassword(e.target.value)}
+                        required
+                    />
+                    <label>Роля</label>
+                    <select value={role} onChange={e => setRole(e.target.value)}>
+                        <option value="user">Потребител</option>
+                        <option value="organizer">Организатор</option>
+                        <option value="admin">Администратор</option>
                     </select>
-                </label>
-
-                <button type="submit" style={{ padding: 10, cursor: 'pointer' }}>
-                    Register
-                </button>
-            </form>
-
-            <p style={{ marginTop: 20 }}>
-                Already have an account? <a href="/login">Log in here</a>
-            </p>
+                    <button type="submit" className="primary-btn">РЕГИСТРАЦИЯ</button>
+                </form>
+                <p style={{ textAlign: 'center', marginTop: '20px', color: '#aaa' }}>
+                    Вече имате профил? <Link to="/login" style={{ color: '#2563eb' }}>Влезте тук</Link>
+                </p>
+            </div>
         </div>
     );
 }

@@ -22,7 +22,15 @@ func UploadFile(w http.ResponseWriter, r *http.Request) {
 
 	filename := fmt.Sprintf("%d_%s", time.Now().Unix(), handler.Filename)
 
-	dstPath := filepath.Join("uploads", filename)
+	uploadDir := "uploads"
+	if _, err := os.Stat(uploadDir); os.IsNotExist(err) {
+		if err := os.MkdirAll(uploadDir, 0755); err != nil {
+			http.Error(w, "Error creating uploads directory", http.StatusInternalServerError)
+			return
+		}
+	}
+
+	dstPath := filepath.Join(uploadDir, filename)
 
 	dst, err := os.Create(dstPath)
 	if err != nil {
