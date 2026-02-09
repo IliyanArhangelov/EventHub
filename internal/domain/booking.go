@@ -14,6 +14,7 @@ type Booking struct {
 	EventTitle     string    `json:"event_title,omitempty"`
 	EventImage     string    `json:"event_image,omitempty"`
 	TicketTypeName string    `json:"ticket_type_name,omitempty"`
+	UserEmail      string    `json:"user_email,omitempty"`
 }
 
 type CreateBookingRequest struct {

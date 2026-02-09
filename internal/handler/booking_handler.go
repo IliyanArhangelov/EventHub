@@ -131,3 +131,20 @@ func (h *BookingHandler) ListAttendees(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(attendees)
 }
+
+func (h *BookingHandler) ListAll(w http.ResponseWriter, r *http.Request) {
+	role, ok := r.Context().Value("role").(string)
+	if !ok || role != "admin" {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+
+	bookings, err := h.Repo.ListAllBookings()
+	if err != nil {
+		http.Error(w, "Failed to fetch all bookings", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(bookings)
+}

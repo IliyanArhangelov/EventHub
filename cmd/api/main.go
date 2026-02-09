@@ -16,91 +16,57 @@ import (
 
 func main() {
 	godotenv.Load()
-
 	db, err := sql.Open("postgres", os.Getenv("DB_DSN"))
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer db.Close()
-
 	jwtSecret := os.Getenv("JWT_SECRET")
-
 	hub := websocket.NewHub()
 	go hub.Run()
-
 	userRepo := &repository.UserRepository{DB: db}
 	eventRepo := &repository.EventRepository{DB: db}
 	bookingRepo := &repository.BookingRepository{DB: db}
 	reviewRepo := &repository.ReviewRepository{DB: db}
-
 	authHandler := &handler.AuthHandler{Repo: userRepo, Secret: jwtSecret}
 	eventHandler := &handler.EventHandler{Repo: eventRepo}
 	bookingHandler := &handler.BookingHandler{Repo: bookingRepo, EventRepo: eventRepo, Hub: hub}
 	reviewHandler := &handler.ReviewHandler{Repo: reviewRepo}
 	userHandler := &handler.UserHandler{Repo: userRepo}
-
 	mux := http.NewServeMux()
-
 	mux.HandleFunc("/register", authHandler.Register)
 	mux.HandleFunc("/login", authHandler.Login)
-
-	mux.HandleFunc("/events", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
-			eventHandler.ListEvents(w, r)
-		} else if r.Method == http.MethodPost {
-			middleware.AuthMiddleware(http.HandlerFunc(eventHandler.CreateEvent), jwtSecret).ServeHTTP(w, r)
-		} else if r.Method == http.MethodPut {
-			middleware.AuthMiddleware(http.HandlerFunc(eventHandler.UpdateEvent), jwtSecret).ServeHTTP(w, r)
-		}
-	})
-
+	mux.HandleFunc("/events", eventHandler.ListEvents)
 	mux.HandleFunc("/events/detail", eventHandler.GetEventByID)
-	mux.Handle("/events/cancel", middleware.AuthMiddleware(http.HandlerFunc(eventHandler.CancelEvent), jwtSecret))
-	mux.Handle("/organizer/events", middleware.AuthMiddleware(http.HandlerFunc(eventHandler.ListMyEvents), jwtSecret))
-	mux.Handle("/organizer/attendees", middleware.AuthMiddleware(http.HandlerFunc(bookingHandler.ListAttendees), jwtSecret))
-
-	mux.Handle("/bookings", middleware.AuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/reviews/event", reviewHandler.GetEventReviews)
+	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
+		websocket.ServeWs(hub, w, r)
+	})
+	protected := http.NewServeMux()
+	protected.HandleFunc("/events/create", eventHandler.CreateEvent)
+	protected.HandleFunc("/events/cancel", eventHandler.CancelEvent)
+	protected.HandleFunc("/events/update", eventHandler.UpdateEvent)
+	protected.HandleFunc("/organizer/events", eventHandler.ListMyEvents)
+	protected.HandleFunc("/bookings", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			bookingHandler.Create(w, r)
 		} else if r.Method == http.MethodDelete {
 			bookingHandler.Cancel(w, r)
 		}
-	}), jwtSecret))
-	mux.Handle("/my-bookings", middleware.AuthMiddleware(http.HandlerFunc(bookingHandler.List), jwtSecret))
-
-	mux.HandleFunc("/reviews/event", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
-			reviewHandler.GetEventReviews(w, r)
-		} else if r.Method == http.MethodPost {
-			middleware.AuthMiddleware(http.HandlerFunc(reviewHandler.CreateReview), jwtSecret).ServeHTTP(w, r)
-		}
 	})
-
-	mux.Handle("/admin/users", middleware.AuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	protected.HandleFunc("/my-bookings", bookingHandler.List)
+	protected.HandleFunc("/reviews/event/create", reviewHandler.CreateReview)
+	protected.HandleFunc("/admin/users", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			userHandler.ListUsers(w, r)
 		} else if r.Method == http.MethodDelete {
 			userHandler.DeleteUser(w, r)
 		}
-	}), jwtSecret))
-
-	mux.HandleFunc("/upload", func(w http.ResponseWriter, r *http.Request) {
-		middleware.AuthMiddleware(http.HandlerFunc(handler.UploadFile), jwtSecret).ServeHTTP(w, r)
 	})
-
-	fileServer := http.FileServer(http.Dir("./uploads"))
-	mux.Handle("/uploads/", http.StripPrefix("/uploads/", fileServer))
-
-	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
-		websocket.ServeWs(hub, w, r)
-	})
-
-	protectedMux := middleware.EnableCORS(mux)
-
-	log.Println("Server starting on :8080...")
-	if err := http.ListenAndServe(":8080", protectedMux); err != nil {
-		log.Fatal(err)
-	}
+	protected.HandleFunc("/admin/bookings", bookingHandler.ListAll)
+	mux.Handle("/", middleware.AuthMiddleware(protected, jwtSecret))
+	log.Println("Server started on :8080")
+	http.ListenAndServe(":8080", middleware.EnableCORS(mux))
 }
 
 func initDB(db *sql.DB) error {

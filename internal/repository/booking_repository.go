@@ -55,10 +55,10 @@ func (r *BookingRepository) ListByUser(userID int64) ([]domain.Booking, error) {
 		SELECT 
 			b.id, b.user_id, b.event_id, b.ticket_type_id, b.quantity, b.total_price, b.status, b.booking_date,
 			e.title, COALESCE(e.image_url, ''),
-			t.name  -- Взимаме и името на билета
+			t.name
 		FROM bookings b
 		JOIN events e ON b.event_id = e.id
-		JOIN ticket_types t ON b.ticket_type_id = t.id -- Връзка с ticket_types
+		JOIN ticket_types t ON b.ticket_type_id = t.id
 		WHERE b.user_id = $1
 		ORDER BY b.booking_date DESC
 	`
@@ -71,11 +71,10 @@ func (r *BookingRepository) ListByUser(userID int64) ([]domain.Booking, error) {
 	var bookings []domain.Booking
 	for rows.Next() {
 		var b domain.Booking
-		// Внимавай с реда на сканиране!
 		if err := rows.Scan(
 			&b.ID, &b.UserID, &b.EventID, &b.TicketTypeID, &b.Quantity, &b.TotalPrice, &b.Status, &b.BookingDate,
 			&b.EventTitle, &b.EventImage,
-			&b.TicketTypeName, // Сканираме името в новото поле
+			&b.TicketTypeName,
 		); err != nil {
 			return nil, err
 		}
@@ -117,6 +116,7 @@ func (r *BookingRepository) CancelBooking(bookingID, userID int64) error {
 
 	return tx.Commit()
 }
+
 func (r *BookingRepository) ListAttendees(eventID int64) ([]domain.Attendee, error) {
 	query := `
 		SELECT u.email, t.name, b.quantity, b.total_price
@@ -141,4 +141,35 @@ func (r *BookingRepository) ListAttendees(eventID int64) ([]domain.Attendee, err
 		attendees = append(attendees, a)
 	}
 	return attendees, nil
+}
+
+func (r *BookingRepository) ListAllBookings() ([]domain.Booking, error) {
+	query := `
+		SELECT 
+			b.id, b.user_id, b.event_id, b.ticket_type_id, b.quantity, b.total_price, b.status, b.booking_date,
+			e.title, u.email, t.name
+		FROM bookings b
+		JOIN events e ON b.event_id = e.id
+		JOIN users u ON b.user_id = u.id
+		JOIN ticket_types t ON b.ticket_type_id = t.id
+		ORDER BY b.booking_date DESC
+	`
+	rows, err := r.DB.Query(query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var bookings []domain.Booking
+	for rows.Next() {
+		var b domain.Booking
+		if err := rows.Scan(
+			&b.ID, &b.UserID, &b.EventID, &b.TicketTypeID, &b.Quantity, &b.TotalPrice, &b.Status, &b.BookingDate,
+			&b.EventTitle, &b.UserEmail, &b.TicketTypeName,
+		); err != nil {
+			return nil, err
+		}
+		bookings = append(bookings, b)
+	}
+	return bookings, nil
 }

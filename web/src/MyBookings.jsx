@@ -34,19 +34,24 @@ function MyBookings() {
         }
     };
 
-    const handleSubmitReview = async (eventId) => {
+    const handleSubmitReview = async () => {
         try {
-            await api.post('/reviews/event', {
-                target_id: eventId,
+            await api.post('/reviews/event/create', {
+                target_id: parseInt(reviewingEventId),
                 rating: parseInt(rating),
                 comment: reviewText
             });
             alert("Благодарим за вашето мнение!");
-            setReviewingEventId(null);
-            setReviewText('');
+            closeReviewModal();
         } catch (e) {
-            alert("Грешка при изпращане на ревюто. Вече сте дали ревю за това събитие.");
+            alert("Вече сте дали ревю за това събитие или възникна грешка.");
         }
+    };
+
+    const closeReviewModal = () => {
+        setReviewingEventId(null);
+        setReviewText('');
+        setRating(5);
     };
 
     if (loading) return <div style={{color: 'white', padding: 20, textAlign: 'center'}}>Зареждане на билетите...</div>;
@@ -60,7 +65,7 @@ function MyBookings() {
                     <p>Все още нямате резервирани билети.</p>
                 </div>
             ) : (
-                <table style={{ width: '100%', borderCollapse: 'collapse', background: '#2a2a2a', borderRadius: '10px', overflow: 'hidden' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', background: '#2a2a2a', borderRadius: '10px' }}>
                     <thead style={{ background: '#333' }}>
                     <tr>
                         <th style={{padding: 15, textAlign: 'left'}}>Снимка</th>
@@ -86,7 +91,7 @@ function MyBookings() {
                             </td>
                             <td style={{padding: 15}}>{b.quantity} бр.</td>
                             <td style={{padding: 15}}>{b.total_price.toFixed(2)} лв.</td>
-                            <td style={{padding: 15, textAlign: 'center', position: 'relative'}}>
+                            <td style={{padding: 15, textAlign: 'center'}}>
                                 <button
                                     onClick={() => setReviewingEventId(b.event_id)}
                                     style={{background: '#ffc107', color: 'black', border: 'none', marginRight: 10, padding: '8px 15px', borderRadius: 4, cursor: 'pointer', fontWeight: 'bold'}}
@@ -99,49 +104,58 @@ function MyBookings() {
                                 >
                                     ❌ Отказ
                                 </button>
-
-                                {reviewingEventId === b.event_id && (
-                                    <div style={{
-                                        position: 'absolute', right: '15px', top: '60px',
-                                        background: '#333', padding: 20, border: '1px solid #555',
-                                        zIndex: 100, borderRadius: '8px', boxShadow: '0 4px 15px rgba(0,0,0,0.5)',
-                                        width: '250px'
-                                    }}>
-                                        <h4 style={{marginTop: 0}}>Остави оценка</h4>
-                                        <select
-                                            value={rating}
-                                            onChange={e => setRating(e.target.value)}
-                                            style={{display: 'block', width: '100%', marginBottom: 10, padding: 8, background: '#444', color: 'white', border: '1px solid #666'}}
-                                        >
-                                            {[5,4,3,2,1].map(n => <option key={n} value={n}>{n} звезди</option>)}
-                                        </select>
-                                        <textarea
-                                            value={reviewText}
-                                            onChange={e => setReviewText(e.target.value)}
-                                            placeholder="Твоят коментар..."
-                                            style={{width: '100%', height: '80px', padding: 10, background: '#444', color: 'white', border: '1px solid #666', boxSizing: 'border-box'}}
-                                        />
-                                        <div style={{display: 'flex', gap: 10, marginTop: 10}}>
-                                            <button
-                                                onClick={() => handleSubmitReview(b.event_id)}
-                                                style={{flex: 1, background: '#28a745', color: 'white', border: 'none', padding: 8, borderRadius: 4, cursor: 'pointer'}}
-                                            >
-                                                Прати
-                                            </button>
-                                            <button
-                                                onClick={() => setReviewingEventId(null)}
-                                                style={{flex: 1, background: '#666', color: 'white', border: 'none', padding: 8, borderRadius: 4, cursor: 'pointer'}}
-                                            >
-                                                Затвори
-                                            </button>
-                                        </div>
-                                    </div>
-                                )}
                             </td>
                         </tr>
                     ))}
                     </tbody>
                 </table>
+            )}
+
+            {reviewingEventId && (
+                <div style={{
+                    position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+                    background: 'rgba(0,0,0,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    zIndex: 2000
+                }}>
+                    <div style={{
+                        background: '#333', padding: '30px', borderRadius: '12px',
+                        width: '400px', boxShadow: '0 4px 20px rgba(0,0,0,0.5)', border: '1px solid #555'
+                    }}>
+                        <h3 style={{marginTop: 0, marginBottom: '20px'}}>Остави оценка</h3>
+
+                        <label style={{display: 'block', marginBottom: '5px'}}>Оценка:</label>
+                        <select
+                            value={rating}
+                            onChange={e => setRating(e.target.value)}
+                            style={{display: 'block', width: '100%', marginBottom: '15px', padding: '10px', background: '#444', color: 'white', border: '1px solid #666', borderRadius: '4px'}}
+                        >
+                            {[5,4,3,2,1].map(n => <option key={n} value={n}>{n} звезди</option>)}
+                        </select>
+
+                        <label style={{display: 'block', marginBottom: '5px'}}>Коментар:</label>
+                        <textarea
+                            value={reviewText}
+                            onChange={e => setReviewText(e.target.value)}
+                            placeholder="Твоят коментар тук..."
+                            style={{width: '100%', height: '100px', padding: '10px', background: '#444', color: 'white', border: '1px solid #666', borderRadius: '4px', boxSizing: 'border-box', marginBottom: '20px'}}
+                        />
+
+                        <div style={{display: 'flex', gap: '10px'}}>
+                            <button
+                                onClick={handleSubmitReview}
+                                style={{flex: 1, background: '#28a745', color: 'white', border: 'none', padding: '12px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold'}}
+                            >
+                                ИЗПРАТИ
+                            </button>
+                            <button
+                                onClick={closeReviewModal}
+                                style={{flex: 1, background: '#666', color: 'white', border: 'none', padding: '12px', borderRadius: '6px', cursor: 'pointer'}}
+                            >
+                                ОТКАЗ
+                            </button>
+                        </div>
+                    </div>
+                </div>
             )}
         </div>
     );
